@@ -185,7 +185,8 @@ function BoothRoomContent() {
     countdownSeconds,
     flashActive,
     pairs,
-    bursts,
+    hostBursts,
+    guestBursts,
     triggerNextShot,
     triggerSoloTestShot,
     requestRetake,
@@ -566,7 +567,8 @@ function BoothRoomContent() {
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
             <PhotoStrip
               pairs={pairs}
-              bursts={bursts}
+              hostBursts={hostBursts}
+              guestBursts={guestBursts}
               design={design}
               tokens={tokens}
               edition={boothEdition}

@@ -78,7 +78,8 @@ Chronological record of all work, decisions, fixes, and milestones completed in 
   - `useCamera.ts`, `useWebRTC.ts`, and `booth/[roomId]/page.tsx` now immediately stop the camera stream when switching tabs (`visibilitychange` / `pagehide`) or when the 3-shot camera screen closes for the strip studio, and seamlessly re-acquire/replace the WebRTC track on return or retake.
 - **Bug Fix — WebRTC Offer Race Condition:**
   - Added `onnegotiationneeded` handling in `useWebRTC.ts` and initial `getRoom()` occupancy check on Host/Guest WS connect in `booth/[roomId]/page.tsx`, plus `serverCaptureCount` tracking in `useRoom.ts`/`useCapture.ts` to prevent `Expected capture_number` mismatches.
-- **Bug Fix — Natural Camera Orientation & Flip Control:**
-  - Updated `captureLocalFrame()` in `useCapture.ts` to capture un-mirrored natural frames (so neither partner's photo nor text is backwards in the final strip) and added a `FlipHorizontal2` toggle on each `CameraPreview.tsx` cell.
+- **Bug Fix — Consistent Selfie Mirroring & Dual Live GIF Bursts:**
+  - Applied uniform `scaleX(-1)` mirroring to both `CameraPreview.tsx` feeds and `captureLocalFrame()` in `useCapture.ts` so Host, Guest, Live GIF, and the final 3-shot strip all share the exact same selfie-mirrored orientation.
+  - Updated `useCapture.ts`, `livePhotoGif.ts`, and `PhotoStrip.tsx` so both Host and Guest micro-bursts (`101/102`, `201/202`, `301/302`) transfer over `RTCDataChannel` and animate together in the exported Live GIF.
   - Added `DoodleStroke` rendering in `imageComposer.ts` (baked into PNG, JPEG, and 9:16 Story exports) and an interactive Pen/Undo/Clear overlay in `PhotoStrip.tsx` (`Cream`, `Amber`, `Crimson`, `Ink`).
   - Audited all 64 (`4 × 4 × 4`) style combinations and created `STYLES_64_REPORT.md`.

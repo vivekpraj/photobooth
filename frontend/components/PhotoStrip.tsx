@@ -37,7 +37,8 @@ import { playPrintChime } from "@/lib/soundFx";
 
 interface PhotoStripProps {
   pairs: CapturedPair[];
-  bursts?: Map<number, Blob[]>;
+  hostBursts?: Map<number, Blob[]>;
+  guestBursts?: Map<number, Blob[]>;
   design: DesignConfig;
   tokens: ResolvedDesignTokens;
   edition?: BoothEditionId;
@@ -56,7 +57,8 @@ const PEN_COLORS = [
 
 export function PhotoStrip({
   pairs,
-  bursts,
+  hostBursts,
+  guestBursts,
   design,
   tokens,
   edition = "standard",
@@ -207,7 +209,12 @@ export function PhotoStrip({
     setEncodingGif(true);
     setError(null);
     try {
-      const gifBlob = await composeAnimatedStripGif({ pairs, bursts, design });
+      const gifBlob = await composeAnimatedStripGif({
+        pairs,
+        hostBursts,
+        guestBursts,
+        design,
+      });
       downloadBlob(gifBlob, `dualbooth-live-${design.photostrip_format}.gif`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to encode GIF");

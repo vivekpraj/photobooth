@@ -123,7 +123,6 @@ export function DualCameraGrid({
             <CameraPreview
               stream={leftStream}
               label={leftIsLocal ? "You (Host · Left)" : "Partner (Host · Left)"}
-              mirrored={leftIsLocal}
               blurred={blindMode && !leftIsLocal}
               filterCss={tokens.styling.previewFilterCss}
               videoRefExternal={leftIsLocal ? localVideoRef : undefined}
@@ -151,7 +150,6 @@ export function DualCameraGrid({
                     ? "Test Partner (Solo · Right)"
                     : "Partner (Guest · Right)"
               }
-              mirrored={!leftIsLocal || (soloTestMode && !remoteStream)}
               blurred={blindMode && leftIsLocal}
               filterCss={tokens.styling.previewFilterCss}
               videoRefExternal={!leftIsLocal ? localVideoRef : undefined}

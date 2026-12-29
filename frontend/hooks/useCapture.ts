@@ -44,6 +44,7 @@ export function useCapture(params: {
   const localFramesRef = useRef<Map<number, Blob>>(new Map());
   const remoteFramesRef = useRef<Map<number, Blob>>(new Map());
   const localBurstsRef = useRef<Map<number, Blob[]>>(new Map());
+  const remoteBurstsRef = useRef<Map<number, Blob[]>>(new Map());
   const countdownHandleRef = useRef<ScheduledCaptureHandle | null>(null);
   const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -75,27 +76,34 @@ export function useCapture(params: {
     [role]
   );
 
-  const captureLocalFrame = useCallback(async (): Promise<Blob | null> => {
-    const video = localVideoRef.current;
-    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
-      return null;
-    }
-    const canvas =
-      offscreenCanvasRef.current ?? document.createElement("canvas");
-    offscreenCanvasRef.current = canvas;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+  const captureLocalFrame = useCallback(
+    async (quality = 0.9): Promise<Blob | null> => {
+      const video = localVideoRef.current;
+      if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+        return null;
+      }
+      const canvas =
+        offscreenCanvasRef.current ?? document.createElement("canvas");
+      offscreenCanvasRef.current = canvas;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
 
-    // Capture un-mirrored natural frame so partner & final strip are never backwards
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      // Mirror horizontally on both sides so live preview & final strip match 1-to-1
+      ctx.save();
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
 
-    return new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.9);
-    });
-  }, [localVideoRef]);
+      return new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), "image/jpeg", quality);
+      });
+    },
+    [localVideoRef]
+  );
 
   const handleCaptureScheduled = useCallback(
     (captureNumber: number, captureAtServerMs: number) => {
@@ -110,11 +118,13 @@ export function useCapture(params: {
         onTick: (sec) => {
           setCountdownSeconds(sec);
           playCountdownBeep(sec, muted);
-          if (sec <= 2) {
-            captureLocalFrame().then((b) => {
+          if (sec === 2 || sec === 1) {
+            const burstIdx = sec === 2 ? 1 : 2;
+            captureLocalFrame(0.55).then((b) => {
               if (!b) return;
               const list = localBurstsRef.current.get(captureNumber) ?? [];
               localBurstsRef.current.set(captureNumber, [...list.slice(-1), b]);
+              sendFrame(captureNumber * 100 + burstIdx, b);
             });
           }
         },
@@ -142,6 +152,12 @@ export function useCapture(params: {
 
   const handleRemoteFrame = useCallback(
     (captureNumber: number, blob: Blob) => {
+      if (captureNumber >= 100) {
+        const shotNum = Math.floor(captureNumber / 100);
+        const list = remoteBurstsRef.current.get(shotNum) ?? [];
+        remoteBurstsRef.current.set(shotNum, [...list.slice(-1), blob]);
+        return;
+      }
       remoteFramesRef.current.set(captureNumber, blob);
       tryAssemblePair(captureNumber);
     },
@@ -169,6 +185,7 @@ export function useCapture(params: {
     localFramesRef.current.clear();
     remoteFramesRef.current.clear();
     localBurstsRef.current.clear();
+    remoteBurstsRef.current.clear();
     if (offscreenCanvasRef.current) {
       offscreenCanvasRef.current.width = 0;
       offscreenCanvasRef.current.height = 0;
@@ -249,13 +266,17 @@ export function useCapture(params: {
     socketRef.current?.sendRetakeRequest();
   }, [socketRef]);
 
+  const hostBursts = role === "host" ? localBurstsRef.current : remoteBurstsRef.current;
+  const guestBursts = role === "guest" ? localBurstsRef.current : remoteBurstsRef.current;
+
   return {
     capturePhase,
     activeShot,
     countdownSeconds,
     flashActive,
     pairs,
-    bursts: localBurstsRef.current,
+    hostBursts,
+    guestBursts,
     triggerNextShot,
     triggerSoloTestShot,
     requestRetake,

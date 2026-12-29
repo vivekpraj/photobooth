@@ -20,10 +20,11 @@ async function blobToImage(blob: Blob): Promise<HTMLImageElement> {
 
 export async function composeAnimatedStripGif(params: {
   pairs: CapturedPair[];
-  bursts?: Map<number, Blob[]>; // optional 3-frame micro-bursts per shot (1..3)
+  hostBursts?: Map<number, Blob[]>;
+  guestBursts?: Map<number, Blob[]>;
   design: DesignConfig;
 }): Promise<Blob> {
-  const { pairs, bursts, design } = params;
+  const { pairs, hostBursts, guestBursts, design } = params;
   if (pairs.length !== 3) {
     throw new Error("Exactly 3 captured pairs are required for Animated GIF");
   }
@@ -46,14 +47,23 @@ export async function composeAnimatedStripGif(params: {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("Canvas 2D context unavailable");
 
-  // Decode final pairs + optional burst frames
   const decodedRows = await Promise.all(
     ordered.map(async (pair) => {
       const hostFinal = await blobToImage(pair.hostBlob);
       const guestFinal = await blobToImage(pair.guestBlob);
-      const burstBlobs = bursts?.get(pair.captureNumber) ?? [];
-      const burstImgs = await Promise.all(burstBlobs.map(blobToImage));
-      return { hostFinal, guestFinal, burstImgs };
+      const hBursts = await Promise.all(
+        (hostBursts?.get(pair.captureNumber) ?? []).map(blobToImage)
+      );
+      const gBursts = await Promise.all(
+        (guestBursts?.get(pair.captureNumber) ?? []).map(blobToImage)
+      );
+      return {
+        hostFrames: [...hBursts, hostFinal],
+        guestFrames:
+          pair.hostBlob === pair.guestBlob
+            ? [...hBursts, hostFinal]
+            : [...gBursts, guestFinal],
+      };
     })
   );
 
@@ -85,11 +95,10 @@ export async function composeAnimatedStripGif(params: {
 
     decodedRows.forEach((row, rIdx) => {
       const y = pad + rIdx * (cellH + rowGap);
-      const hostImg = row.burstImgs[burstIdx] ?? row.hostFinal;
+      const hostImg =
+        row.hostFrames[Math.min(burstIdx, row.hostFrames.length - 1)];
       const guestImg =
-        row.hostFinal === row.guestFinal
-          ? hostImg
-          : row.guestFinal;
+        row.guestFrames[Math.min(burstIdx, row.guestFrames.length - 1)];
 
       const drawHalf = (img: HTMLImageElement, dx: number) => {
         const crop = computeCenterCropRect(
