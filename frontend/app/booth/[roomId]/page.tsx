@@ -14,7 +14,7 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
-import type { ParticipantRole } from "@/lib/api";
+import { getRoom, type ParticipantRole } from "@/lib/api";
 import {
   BOOTH_EDITIONS,
   getSecretDarePrompt,
@@ -110,6 +110,7 @@ function BoothRoomContent() {
     wsConnected,
     roomStatus,
     peerConnected,
+    setPeerConnected,
     design,
     updateDesign,
     serverOffsetMs,
@@ -213,6 +214,19 @@ function BoothRoomContent() {
       socketRef.current?.sendParticipantReady();
     }
   }, [wsConnected, camStatus, socketRef]);
+
+  // If Host connects/refreshes after Guest is already in the room, initiate offer
+  useEffect(() => {
+    if (!wsConnected || !session || session.role !== "host") return;
+    getRoom(roomId)
+      .then((info) => {
+        if (info.participants.guest) {
+          setPeerConnected(true);
+          webrtcActionsRef.current?.initiateOffer();
+        }
+      })
+      .catch(() => {});
+  }, [wsConnected, roomId, session, setPeerConnected]);
 
   // Turn off camera when camera screen is gone (3/3 shots done) or tab is hidden
   const cameraScreenActive = Boolean(session) && pairs.length < 3;

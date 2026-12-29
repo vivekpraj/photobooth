@@ -76,6 +76,7 @@ Chronological record of all work, decisions, fixes, and milestones completed in 
   - Constrained `DualCameraGrid` to `max-w-3xl` and tightened booth spacing so the entire live booth fits on a standard laptop viewport without scrolling.
 - **Privacy — Auto Camera Off:**
   - `useCamera.ts`, `useWebRTC.ts`, and `booth/[roomId]/page.tsx` now immediately stop the camera stream when switching tabs (`visibilitychange` / `pagehide`) or when the 3-shot camera screen closes for the strip studio, and seamlessly re-acquire/replace the WebRTC track on return or retake.
-- **Draw & Sign on Strip + 64-Style Verification:**
+- **Bug Fix — WebRTC Offer Race Condition:**
+  - Added `onnegotiationneeded` handling in `useWebRTC.ts` and initial `getRoom()` occupancy check on Host WS connect in `booth/[roomId]/page.tsx` so Host initiates the WebRTC offer even if Guest joined first or Host refreshed.
   - Added `DoodleStroke` rendering in `imageComposer.ts` (baked into PNG, JPEG, and 9:16 Story exports) and an interactive Pen/Undo/Clear overlay in `PhotoStrip.tsx` (`Cream`, `Amber`, `Crimson`, `Ink`).
   - Audited all 64 (`4 × 4 × 4`) style combinations and created `STYLES_64_REPORT.md`.

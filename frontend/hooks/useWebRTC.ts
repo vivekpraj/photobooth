@@ -132,6 +132,17 @@ export function useWebRTC(params: {
       setupDataChannel(dc);
     }
 
+    pc.onnegotiationneeded = async () => {
+      if (role !== "host" || pc.signalingState !== "stable") return;
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socketRef.current?.sendOffer(offer);
+      } catch {
+        // ignore negotiation race
+      }
+    };
+
     return pc;
   }, [localStream, role, setupDataChannel, socketRef]);
 
