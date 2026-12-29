@@ -111,6 +111,8 @@ function BoothRoomContent() {
     roomStatus,
     peerConnected,
     setPeerConnected,
+    serverCaptureCount,
+    setServerCaptureCount,
     design,
     updateDesign,
     serverOffsetMs,
@@ -196,6 +198,7 @@ function BoothRoomContent() {
     role: session?.role ?? null,
     localVideoRef,
     serverOffsetMs,
+    serverCaptureCount,
     socketRef,
     sendFrame,
     muted,
@@ -215,18 +218,21 @@ function BoothRoomContent() {
     }
   }, [wsConnected, camStatus, socketRef]);
 
-  // If Host connects/refreshes after Guest is already in the room, initiate offer
+  // Sync initial peer occupancy + capture_count for both Host and Guest
   useEffect(() => {
-    if (!wsConnected || !session || session.role !== "host") return;
+    if (!wsConnected || !session) return;
     getRoom(roomId)
       .then((info) => {
-        if (info.participants.guest) {
+        setServerCaptureCount(info.capture_count);
+        if (session.role === "host" && info.participants.guest) {
           setPeerConnected(true);
           webrtcActionsRef.current?.initiateOffer();
+        } else if (session.role === "guest" && info.participants.host) {
+          setPeerConnected(true);
         }
       })
       .catch(() => {});
-  }, [wsConnected, roomId, session, setPeerConnected]);
+  }, [wsConnected, roomId, session, setPeerConnected, setServerCaptureCount]);
 
   // Turn off camera when camera screen is gone (3/3 shots done) or tab is hidden
   const cameraScreenActive = Boolean(session) && pairs.length < 3;
@@ -277,11 +283,14 @@ function BoothRoomContent() {
     router.push("/");
   }, [clearMemory, closePeerConnection, roomId, router, stopCamera]);
 
+  const effectivePeerConnected =
+    peerConnected || connectionState === "connected" || Boolean(remoteStream);
+
   const statusLabel = soloTestMode
     ? "Solo Test Mode"
     : !wsConnected
       ? "Connecting..."
-      : !peerConnected
+      : !effectivePeerConnected
         ? "Waiting for partner"
         : connectionState === "connected" && dataChannelOpen
           ? "Live"
@@ -292,7 +301,7 @@ function BoothRoomContent() {
   const canCapture = soloTestMode
     ? camStatus === "ready" && capturePhase === "idle" && pairs.length < 3
     : wsConnected &&
-      peerConnected &&
+      effectivePeerConnected &&
       dataChannelOpen &&
       roomStatus === "ready" &&
       capturePhase === "idle" &&

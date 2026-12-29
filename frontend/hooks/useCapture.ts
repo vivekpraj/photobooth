@@ -20,12 +20,20 @@ export function useCapture(params: {
   role: ParticipantRole | null;
   localVideoRef: React.RefObject<HTMLVideoElement | null>;
   serverOffsetMs: number;
+  serverCaptureCount: number;
   socketRef: React.MutableRefObject<DualBoothSocket | null>;
   sendFrame: (captureNumber: number, blob: Blob) => Promise<boolean>;
   muted?: boolean;
 }) {
-  const { role, localVideoRef, serverOffsetMs, socketRef, sendFrame, muted = false } =
-    params;
+  const {
+    role,
+    localVideoRef,
+    serverOffsetMs,
+    serverCaptureCount,
+    socketRef,
+    sendFrame,
+    muted = false,
+  } = params;
 
   const [capturePhase, setCapturePhase] = useState<CapturePhase>("idle");
   const [activeShot, setActiveShot] = useState<number>(0);
@@ -81,12 +89,8 @@ export function useCapture(params: {
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    // Mirror horizontally to match live selfie preview (scaleX(-1))
-    ctx.save();
-    ctx.translate(canvas.width, 0);
-    ctx.scale(-1, 1);
+    // Capture un-mirrored natural frame so partner & final strip are never backwards
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    ctx.restore();
 
     return new Promise<Blob | null>((resolve) => {
       canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.9);
@@ -183,10 +187,10 @@ export function useCapture(params: {
   }, [clearMemory]);
 
   const triggerNextShot = useCallback(() => {
-    const nextShot = pairs.length + 1;
+    const nextShot = Math.max(pairs.length, serverCaptureCount) + 1;
     if (nextShot > 3) return;
     socketRef.current?.sendCaptureRequest(nextShot);
-  }, [pairs.length, socketRef]);
+  }, [pairs.length, serverCaptureCount, socketRef]);
 
   const triggerSoloTestShot = useCallback(() => {
     const nextShot = pairs.length + 1;

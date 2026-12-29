@@ -25,6 +25,7 @@ export function useRoom(params: {
   const [roomStatus, setRoomStatus] = useState<RoomStatus>("waiting");
   const [peerConnected, setPeerConnected] = useState(false);
   const [peerReady, setPeerReady] = useState(false);
+  const [serverCaptureCount, setServerCaptureCount] = useState(0);
   const [design, setDesign] = useState<DesignConfig>(
     initialDesign ?? DEFAULT_DESIGN_CONFIG
   );
@@ -102,10 +103,12 @@ export function useRoom(params: {
           }
           case "capture_complete": {
             setRoomStatus(event.status);
+            setServerCaptureCount(event.capture_count);
             break;
           }
           case "retake_request": {
             setRoomStatus(event.status);
+            setServerCaptureCount(0);
             break;
           }
           case "error": {
@@ -151,6 +154,8 @@ export function useRoom(params: {
     setPeerConnected,
     peerReady,
     setPeerReady,
+    serverCaptureCount,
+    setServerCaptureCount,
     design,
     setDesign,
     updateDesign,
