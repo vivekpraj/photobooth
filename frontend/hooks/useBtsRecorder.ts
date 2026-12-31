@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type { ParticipantRole } from "@/lib/api";
 import type { BtsSample } from "@/lib/btsTimelapse";
 
-const MAX_SAMPLES = 90;
+const MAX_SAMPLES = 180;
 
 export function useBtsRecorder(params: {
   active: boolean;
@@ -57,7 +57,7 @@ export function useBtsRecorder(params: {
           guestCanvas,
         },
       ];
-    }, 170);
+    }, 220);
 
     return () => {
       window.clearInterval(timer);

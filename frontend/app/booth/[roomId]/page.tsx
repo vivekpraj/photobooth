@@ -351,10 +351,7 @@ function BoothRoomContent() {
 
   const { getSamples: getBtsSamples, clearSamples: clearBtsSamples } =
     useBtsRecorder({
-      active:
-        Boolean(session) &&
-        pairs.length < 3 &&
-        capturePhase === "countdown",
+      active: Boolean(session) && pairs.length < 3 && camStatus === "ready",
       shotNumber: activeShot || pairs.length + 1,
       role: session?.role ?? null,
       localVideoRef,

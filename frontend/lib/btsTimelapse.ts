@@ -243,8 +243,16 @@ export async function composeBtsTimelapseReel(params: {
 
     recorder.start();
 
-    const activeSamples = samples.slice(-75);
-    const frameMs = 55; // ~18fps sped-up 3-4x feel
+    // Evenly sample across the entire session (Shot 1 -> Shot 2 -> Shot 3)
+    const maxFrames = 75;
+    const activeSamples =
+      samples.length <= maxFrames
+        ? samples
+        : Array.from({ length: maxFrames }, (_, idx) => {
+            const srcIdx = Math.floor((idx * (samples.length - 1)) / (maxFrames - 1));
+            return samples[srcIdx];
+          });
+    const frameMs = 70; // ~14fps crisp timelapse across all 3 shots
     for (const sample of activeSamples) {
       drawBtsFrame(ctx, sample, width, height, lensMode, filterCss, fxTemp);
       await new Promise((r) => setTimeout(r, frameMs));
@@ -257,9 +265,11 @@ export async function composeBtsTimelapseReel(params: {
       await new Promise((r) => setTimeout(r, 60));
     }
 
-    // Hold final composed strip for 1.5s
-    drawFinalStripFreeze(ctx, stripImg, width, height, 0);
-    await new Promise((r) => setTimeout(r, 1500));
+    // Hold final composed strip for 2.0s (redraw periodically so captureStream(30) emits frames)
+    for (let i = 0; i < 20; i++) {
+      drawFinalStripFreeze(ctx, stripImg, width, height, 0);
+      await new Promise((r) => setTimeout(r, 100));
+    }
 
     recorder.stop();
     stream.getTracks().forEach((t) => t.stop());
