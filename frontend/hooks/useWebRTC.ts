@@ -7,15 +7,30 @@ import {
   encodeFrameChunks,
   type ChunkAck,
 } from "@/lib/chunkTransfer";
+import type { StudioBackdropId } from "@/lib/backgroundSegmenter";
+import type { BoothEditionId, PoseGuideId } from "@/lib/boothModes";
+import type { LensMode } from "@/lib/fisheyeLens";
 import type { DoodleStroke, StripStamp } from "@/lib/imageComposer";
 import type { DualBoothSocket } from "@/lib/websocket";
+
+export interface BoothOptionsPatch {
+  lensMode?: LensMode;
+  blindMode?: boolean;
+  wavelengthEnabled?: boolean;
+  dareEnabled?: boolean;
+  poseGuide?: PoseGuideId;
+  boothEdition?: BoothEditionId;
+  backdrop?: StudioBackdropId;
+  showTimezoneBadge?: boolean;
+}
 
 export type CoopDataEvent =
   | { kind: "coop_stroke"; stroke: DoodleStroke }
   | { kind: "coop_stamp"; stamp: StripStamp }
   | { kind: "coop_undo"; author?: ParticipantRole }
   | { kind: "coop_clear" }
-  | { kind: "peer_timezone"; label: string };
+  | { kind: "peer_timezone"; label: string }
+  | { kind: "booth_options_sync"; patch: BoothOptionsPatch };
 
 export type WebRTCConnectionState =
   | "idle"
@@ -80,7 +95,8 @@ export function useWebRTC(params: {
             msg.kind === "coop_stamp" ||
             msg.kind === "coop_undo" ||
             msg.kind === "coop_clear" ||
-            msg.kind === "peer_timezone"
+            msg.kind === "peer_timezone" ||
+            msg.kind === "booth_options_sync"
           ) {
             onCoopEventRef.current?.(msg);
           }

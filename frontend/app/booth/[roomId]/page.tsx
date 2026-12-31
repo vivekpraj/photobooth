@@ -32,8 +32,13 @@ import {
 import { useCamera } from "@/hooks/useCamera";
 import { useBtsRecorder } from "@/hooks/useBtsRecorder";
 import { useRoom } from "@/hooks/useRoom";
-import { useWebRTC, type CoopDataEvent } from "@/hooks/useWebRTC";
+import {
+  useWebRTC,
+  type BoothOptionsPatch,
+  type CoopDataEvent,
+} from "@/hooks/useWebRTC";
 import { useCapture } from "@/hooks/useCapture";
+import type { StudioBackdropId } from "@/lib/backgroundSegmenter";
 import type { LensMode } from "@/lib/fisheyeLens";
 import type { DoodleStroke, StripStamp } from "@/lib/imageComposer";
 import { DualCameraGrid } from "@/components/DualCameraGrid";
@@ -77,6 +82,7 @@ function BoothRoomContent() {
   const [poseGuide, setPoseGuide] = useState<PoseGuideId>("none");
   const [boothEdition, setBoothEdition] = useState<BoothEditionId>("standard");
   const [lensMode, setLensMode] = useState<LensMode>("standard");
+  const [backdrop, setBackdrop] = useState<StudioBackdropId>("none");
   const [muted, setMuted] = useState(false);
 
   // Co-Op Doodle, Stamps & Timezone Badge state
@@ -183,24 +189,42 @@ function BoothRoomContent() {
     () => {}
   );
 
-  const handleCoopEvent = useCallback((event: CoopDataEvent) => {
-    if (event.kind === "coop_stroke") {
-      setCoopStrokes((prev) => [...prev, event.stroke]);
-    } else if (event.kind === "coop_stamp") {
-      setCoopStamps((prev) => [...prev, event.stamp]);
-    } else if (event.kind === "coop_undo") {
-      setCoopStrokes((prev) => {
-        if (prev.length > 0) return prev.slice(0, -1);
-        setCoopStamps((st) => st.slice(0, -1));
-        return prev;
-      });
-    } else if (event.kind === "coop_clear") {
-      setCoopStrokes([]);
-      setCoopStamps([]);
-    } else if (event.kind === "peer_timezone") {
-      setPeerTimezone(event.label);
-    }
+  const applyBoothOptionsPatch = useCallback((patch: BoothOptionsPatch) => {
+    if (patch.lensMode !== undefined) setLensMode(patch.lensMode);
+    if (patch.blindMode !== undefined) setBlindMode(patch.blindMode);
+    if (patch.wavelengthEnabled !== undefined)
+      setWavelengthEnabled(patch.wavelengthEnabled);
+    if (patch.dareEnabled !== undefined) setDareEnabled(patch.dareEnabled);
+    if (patch.poseGuide !== undefined) setPoseGuide(patch.poseGuide);
+    if (patch.boothEdition !== undefined) setBoothEdition(patch.boothEdition);
+    if (patch.backdrop !== undefined) setBackdrop(patch.backdrop);
+    if (patch.showTimezoneBadge !== undefined)
+      setShowTimezoneBadge(patch.showTimezoneBadge);
   }, []);
+
+  const handleCoopEvent = useCallback(
+    (event: CoopDataEvent) => {
+      if (event.kind === "coop_stroke") {
+        setCoopStrokes((prev) => [...prev, event.stroke]);
+      } else if (event.kind === "coop_stamp") {
+        setCoopStamps((prev) => [...prev, event.stamp]);
+      } else if (event.kind === "coop_undo") {
+        setCoopStrokes((prev) => {
+          if (prev.length > 0) return prev.slice(0, -1);
+          setCoopStamps((st) => st.slice(0, -1));
+          return prev;
+        });
+      } else if (event.kind === "coop_clear") {
+        setCoopStrokes([]);
+        setCoopStamps([]);
+      } else if (event.kind === "peer_timezone") {
+        setPeerTimezone(event.label);
+      } else if (event.kind === "booth_options_sync") {
+        applyBoothOptionsPatch(event.patch);
+      }
+    },
+    [applyBoothOptionsPatch]
+  );
 
   const {
     remoteStream,
@@ -338,11 +362,36 @@ function BoothRoomContent() {
       soloTestMode,
     });
 
+  const latestOptionsRef = useRef<BoothOptionsPatch>({});
+  latestOptionsRef.current = {
+    lensMode,
+    blindMode,
+    wavelengthEnabled,
+    dareEnabled,
+    poseGuide,
+    boothEdition,
+    backdrop,
+    showTimezoneBadge,
+  };
+
   useEffect(() => {
-    if (dataChannelOpen) {
-      sendCoopEvent({ kind: "peer_timezone", label: getLocalTimezoneLabel() });
+    if (!dataChannelOpen) return;
+    sendCoopEvent({ kind: "peer_timezone", label: getLocalTimezoneLabel() });
+    if (session?.role === "host") {
+      sendCoopEvent({
+        kind: "booth_options_sync",
+        patch: latestOptionsRef.current,
+      });
     }
-  }, [dataChannelOpen, sendCoopEvent]);
+  }, [dataChannelOpen, sendCoopEvent, session?.role]);
+
+  const updateBoothOptions = useCallback(
+    (patch: BoothOptionsPatch) => {
+      applyBoothOptionsPatch(patch);
+      sendCoopEvent({ kind: "booth_options_sync", patch });
+    },
+    [applyBoothOptionsPatch, sendCoopEvent]
+  );
 
   const handleCommitCoopStroke = useCallback(
     (stroke: DoodleStroke) => {
@@ -622,9 +671,10 @@ function BoothRoomContent() {
                   <button
                     type="button"
                     onClick={() =>
-                      setLensMode((m) =>
-                        m === "fisheye_flash" ? "standard" : "fisheye_flash"
-                      )
+                      updateBoothOptions({
+                        lensMode:
+                          lensMode === "fisheye_flash" ? "standard" : "fisheye_flash",
+                      })
                     }
                     className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                       lensMode === "fisheye_flash"
@@ -637,7 +687,9 @@ function BoothRoomContent() {
 
                   <button
                     type="button"
-                    onClick={() => setBlindMode((v) => !v)}
+                    onClick={() =>
+                      updateBoothOptions({ blindMode: !blindMode })
+                    }
                     className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                       blindMode
                         ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
@@ -649,7 +701,11 @@ function BoothRoomContent() {
 
                   <button
                     type="button"
-                    onClick={() => setWavelengthEnabled((v) => !v)}
+                    onClick={() =>
+                      updateBoothOptions({
+                        wavelengthEnabled: !wavelengthEnabled,
+                      })
+                    }
                     className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                       wavelengthEnabled
                         ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
@@ -661,7 +717,9 @@ function BoothRoomContent() {
 
                   <button
                     type="button"
-                    onClick={() => setDareEnabled((v) => !v)}
+                    onClick={() =>
+                      updateBoothOptions({ dareEnabled: !dareEnabled })
+                    }
                     className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                       dareEnabled
                         ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
@@ -678,7 +736,7 @@ function BoothRoomContent() {
                       <button
                         key={g.id}
                         type="button"
-                        onClick={() => setPoseGuide(g.id)}
+                        onClick={() => updateBoothOptions({ poseGuide: g.id })}
                         className={`h-7 rounded-lg px-2 text-xs font-medium transition-colors ${
                           poseGuide === g.id
                             ? "bg-[#262421] text-[#efe9de] border border-[#efe9de]/[0.14]"
@@ -697,7 +755,9 @@ function BoothRoomContent() {
                       <button
                         key={ed.id}
                         type="button"
-                        onClick={() => setBoothEdition(ed.id)}
+                        onClick={() =>
+                          updateBoothOptions({ boothEdition: ed.id })
+                        }
                         className={`h-7 rounded-lg px-2 text-xs font-medium transition-colors ${
                           boothEdition === ed.id
                             ? "bg-[#262421] text-[#efe9de] border border-[#efe9de]/[0.14]"
@@ -728,7 +788,9 @@ function BoothRoomContent() {
               design={design}
               tokens={tokens}
               edition={boothEdition}
-              onEditionChange={setBoothEdition}
+              onEditionChange={(ed) => updateBoothOptions({ boothEdition: ed })}
+              backdrop={backdrop}
+              onBackdropChange={(bg) => updateBoothOptions({ backdrop: bg })}
               lensMode={lensMode}
               storyTag={
                 blindMode
@@ -746,7 +808,9 @@ function BoothRoomContent() {
               onClearCoop={handleClearCoop}
               timezoneBadge={timezoneBadge}
               showTimezoneBadge={showTimezoneBadge}
-              onToggleTimezoneBadge={() => setShowTimezoneBadge((v) => !v)}
+              onToggleTimezoneBadge={() =>
+                updateBoothOptions({ showTimezoneBadge: !showTimezoneBadge })
+              }
               coopConnected={dataChannelOpen}
               onRetake={handleFullRetake}
             />

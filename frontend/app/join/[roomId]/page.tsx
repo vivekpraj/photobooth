@@ -108,8 +108,8 @@ function JoinBoothContent() {
   };
 
   return (
-    <main className={`min-h-screen ${CONSTANT_APP_SHELL.shellClass}`}>
-      <div className="mx-auto flex max-w-lg flex-col px-6 py-12">
+    <main className={`flex h-dvh items-center justify-center overflow-hidden ${CONSTANT_APP_SHELL.shellClass}`}>
+      <div className="mx-auto flex w-full max-w-lg flex-col px-6 py-4">
         <div className={`rounded-2xl p-6 sm:p-8 ${CONSTANT_APP_SHELL.surfaceClass}`}>
           <div className="mb-4 flex items-center justify-between">
             <span className="font-mono text-xs text-[#8a847a]">

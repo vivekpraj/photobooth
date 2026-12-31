@@ -4,9 +4,9 @@ import { CONSTANT_APP_SHELL } from "@/lib/designConfig";
 
 export default function HomePage() {
   return (
-    <main className={`min-h-screen ${CONSTANT_APP_SHELL.shellClass}`}>
-      <header className="border-b border-[#efe9de]/[0.08] bg-[#12110f]">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
+    <main className={`flex h-dvh flex-col overflow-hidden ${CONSTANT_APP_SHELL.shellClass}`}>
+      <header className="shrink-0 border-b border-[#efe9de]/[0.08] bg-[#12110f]">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
           <div className="flex items-center gap-2.5">
             <span className="h-2 w-2 rounded-full bg-[#e5853b]" />
             <span className="text-base font-medium tracking-tight text-[#efe9de]">
@@ -19,8 +19,8 @@ export default function HomePage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl px-6 py-14 sm:py-24">
-        <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+      <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col justify-between px-6 py-6 sm:py-8 overflow-hidden">
+        <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <div>
             <p className="font-mono text-xs text-[#e5853b]">
               Remote self-photo studio
@@ -93,7 +93,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="mt-20 grid gap-6 border-t border-[#efe9de]/[0.08] pt-8 sm:grid-cols-3">
+        <div className="grid gap-6 border-t border-[#efe9de]/[0.08] pt-5 sm:grid-cols-3">
           <div>
             <p className="font-mono text-xs text-[#8a847a]">01 · Alignment</p>
             <p className="mt-1.5 text-sm font-medium text-[#efe9de]">

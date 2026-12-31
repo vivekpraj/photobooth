@@ -50,6 +50,8 @@ interface PhotoStripProps {
   tokens: ResolvedDesignTokens;
   edition?: BoothEditionId;
   onEditionChange?: (edition: BoothEditionId) => void;
+  backdrop?: StudioBackdropId;
+  onBackdropChange?: (backdrop: StudioBackdropId) => void;
   lensMode?: LensMode;
   storyTag?: string | null;
   muted?: boolean;
@@ -97,6 +99,8 @@ export function PhotoStrip({
   tokens,
   edition = "standard",
   onEditionChange,
+  backdrop = "none",
+  onBackdropChange,
   lensMode = "standard",
   storyTag = null,
   muted = false,
@@ -117,7 +121,6 @@ export function PhotoStrip({
   const [encodingGif, setEncodingGif] = useState(false);
   const [encodingReel, setEncodingReel] = useState(false);
   const [developingReveal, setDevelopingReveal] = useState(true);
-  const [backdrop, setBackdrop] = useState<StudioBackdropId>("none");
   const [copiedImg, setCopiedImg] = useState(false);
   const [shareNote, setShareNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -768,7 +771,7 @@ export function PhotoStrip({
                 <button
                   key={bg.id}
                   type="button"
-                  onClick={() => setBackdrop(bg.id)}
+                  onClick={() => onBackdropChange?.(bg.id)}
                   className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                     backdrop === bg.id
                       ? "bg-[#262421] text-[#efe9de] border border-[#e5853b]/70"
