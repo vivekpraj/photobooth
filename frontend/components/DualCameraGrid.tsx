@@ -3,6 +3,7 @@
 import type { ParticipantRole } from "@/lib/api";
 import type { BoothEditionId, PoseGuideId } from "@/lib/boothModes";
 import type { ResolvedDesignTokens } from "@/lib/designConfig";
+import type { LensMode } from "@/lib/fisheyeLens";
 import { CameraPreview } from "./CameraPreview";
 
 interface DualCameraGridProps {
@@ -10,6 +11,7 @@ interface DualCameraGridProps {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   localVideoRef: React.RefObject<HTMLVideoElement | null>;
+  remoteVideoRef?: React.RefObject<HTMLVideoElement | null>;
   tokens: ResolvedDesignTokens;
   flashActive: boolean;
   peerConnected: boolean;
@@ -17,6 +19,7 @@ interface DualCameraGridProps {
   shotCount?: number;
   poseGuide?: PoseGuideId;
   boothEdition?: BoothEditionId;
+  lensMode?: LensMode;
   darePrompt?: string | null;
   blindMode?: boolean;
   wavelengthWord?: string | null;
@@ -27,6 +30,7 @@ export function DualCameraGrid({
   localStream,
   remoteStream,
   localVideoRef,
+  remoteVideoRef,
   tokens,
   flashActive,
   peerConnected,
@@ -34,6 +38,7 @@ export function DualCameraGrid({
   shotCount = 0,
   poseGuide = "none",
   boothEdition = "standard",
+  lensMode = "standard",
   darePrompt = null,
   blindMode = false,
   wavelengthWord = null,
@@ -54,14 +59,14 @@ export function DualCameraGrid({
   const frameWrapperClass = isFilm
     ? "bg-[#0e0e10] border-2 border-zinc-800 text-amber-400 shadow-2xl"
     : isPolaroid
-      ? "bg-white text-neutral-800 border border-neutral-200 shadow-[0_20px_50px_rgba(0,0,0,0.28)] pb-10 sm:pb-12"
+      ? "bg-white text-neutral-800 border border-neutral-200 shadow-[0_20px_50px_rgba(0,0,0,0.28)] pb-5 sm:pb-6"
       : `${tokens.theme.surfaceClass} ${tokens.styling.cardBorderClass}`;
 
   return (
-    <div className={`relative mx-auto max-w-3xl overflow-hidden rounded-2xl p-2.5 sm:p-3 transition-colors ${frameWrapperClass}`}>
+    <div className={`relative mx-auto w-full max-w-3xl max-h-full overflow-hidden rounded-2xl p-2 sm:p-2.5 transition-colors ${frameWrapperClass}`}>
       {/* Mode 1: Secret Dare Prompt Banner */}
       {darePrompt && (
-        <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-[#e5853b]/40 bg-[#262421] px-3 py-2 text-xs font-medium text-[#efe9de]">
+        <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-[#e5853b]/40 bg-[#262421] px-2.5 py-1 text-xs font-medium text-[#efe9de]">
           <span>
             <span className="font-mono text-[#e5853b] tabular-nums">
               Dare {Math.min(3, shotCount + 1)}/3 ·{" "}
@@ -125,7 +130,8 @@ export function DualCameraGrid({
               label={leftIsLocal ? "You (Host · Left)" : "Partner (Host · Left)"}
               blurred={blindMode && !leftIsLocal}
               filterCss={tokens.styling.previewFilterCss}
-              videoRefExternal={leftIsLocal ? localVideoRef : undefined}
+              lensMode={lensMode}
+              videoRefExternal={leftIsLocal ? localVideoRef : remoteVideoRef}
               placeholderText={
                 leftIsLocal
                   ? "Starting camera..."
@@ -152,7 +158,8 @@ export function DualCameraGrid({
               }
               blurred={blindMode && leftIsLocal}
               filterCss={tokens.styling.previewFilterCss}
-              videoRefExternal={!leftIsLocal ? localVideoRef : undefined}
+              lensMode={lensMode}
+              videoRefExternal={!leftIsLocal ? localVideoRef : remoteVideoRef}
               placeholderText={
                 !leftIsLocal
                   ? "Starting camera..."

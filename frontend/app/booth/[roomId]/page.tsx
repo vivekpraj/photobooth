@@ -30,14 +30,31 @@ import {
   type DesignConfig,
 } from "@/lib/designConfig";
 import { useCamera } from "@/hooks/useCamera";
+import { useBtsRecorder } from "@/hooks/useBtsRecorder";
 import { useRoom } from "@/hooks/useRoom";
-import { useWebRTC } from "@/hooks/useWebRTC";
+import { useWebRTC, type CoopDataEvent } from "@/hooks/useWebRTC";
 import { useCapture } from "@/hooks/useCapture";
+import type { LensMode } from "@/lib/fisheyeLens";
+import type { DoodleStroke, StripStamp } from "@/lib/imageComposer";
 import { DualCameraGrid } from "@/components/DualCameraGrid";
 import { Countdown } from "@/components/Countdown";
 import { CaptureButton } from "@/components/CaptureButton";
 import { ThemeSelector } from "@/components/ThemeSelector";
 import { PhotoStrip } from "@/components/PhotoStrip";
+
+function getLocalTimezoneLabel(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "LOCAL";
+    const city = tz.split("/").pop()?.replace(/_/g, " ").toUpperCase() || "LOCAL";
+    const time = new Date().toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return `${city.slice(0, 10)} ${time}`;
+  } catch {
+    return "LOCAL";
+  }
+}
 
 interface StoredSession {
   role: ParticipantRole;
@@ -59,9 +76,17 @@ function BoothRoomContent() {
   const [wavelengthEnabled, setWavelengthEnabled] = useState(false);
   const [poseGuide, setPoseGuide] = useState<PoseGuideId>("none");
   const [boothEdition, setBoothEdition] = useState<BoothEditionId>("standard");
+  const [lensMode, setLensMode] = useState<LensMode>("standard");
   const [muted, setMuted] = useState(false);
 
+  // Co-Op Doodle, Stamps & Timezone Badge state
+  const [coopStrokes, setCoopStrokes] = useState<DoodleStroke[]>([]);
+  const [coopStamps, setCoopStamps] = useState<StripStamp[]>([]);
+  const [peerTimezone, setPeerTimezone] = useState<string | null>(null);
+  const [showTimezoneBadge, setShowTimezoneBadge] = useState(true);
+
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const { stream: localStream, status: camStatus, error: camError, startCamera, stopCamera } =
     useCamera();
 
@@ -146,6 +171,9 @@ function BoothRoomContent() {
       } else if (event.type === "participant_disconnected") {
         captureActionsRef.current?.abortActiveCapture();
       } else if (event.type === "retake_request") {
+        clearBtsSamples();
+        setCoopStrokes([]);
+        setCoopStamps([]);
         captureActionsRef.current?.clearMemory();
       }
     },
@@ -154,6 +182,25 @@ function BoothRoomContent() {
   const remoteFrameForwarderRef = useRef<(num: number, blob: Blob) => void>(
     () => {}
   );
+
+  const handleCoopEvent = useCallback((event: CoopDataEvent) => {
+    if (event.kind === "coop_stroke") {
+      setCoopStrokes((prev) => [...prev, event.stroke]);
+    } else if (event.kind === "coop_stamp") {
+      setCoopStamps((prev) => [...prev, event.stamp]);
+    } else if (event.kind === "coop_undo") {
+      setCoopStrokes((prev) => {
+        if (prev.length > 0) return prev.slice(0, -1);
+        setCoopStamps((st) => st.slice(0, -1));
+        return prev;
+      });
+    } else if (event.kind === "coop_clear") {
+      setCoopStrokes([]);
+      setCoopStamps([]);
+    } else if (event.kind === "peer_timezone") {
+      setPeerTimezone(event.label);
+    }
+  }, []);
 
   const {
     remoteStream,
@@ -164,12 +211,14 @@ function BoothRoomContent() {
     handleAnswer,
     handleIceCandidate,
     sendFrame,
+    sendCoopEvent,
     closePeerConnection,
   } = useWebRTC({
     role: session?.role ?? null,
     localStream,
     socketRef,
     onRemoteFrame: (num, blob) => remoteFrameForwarderRef.current(num, blob),
+    onCoopEvent: handleCoopEvent,
   });
 
   webrtcActionsRef.current = {
@@ -276,13 +325,93 @@ function BoothRoomContent() {
     setTimeout(() => setCopiedInvite(false), 2000);
   };
 
+  const { getSamples: getBtsSamples, clearSamples: clearBtsSamples } =
+    useBtsRecorder({
+      active:
+        Boolean(session) &&
+        pairs.length < 3 &&
+        capturePhase === "countdown",
+      shotNumber: activeShot || pairs.length + 1,
+      role: session?.role ?? null,
+      localVideoRef,
+      remoteVideoRef,
+      soloTestMode,
+    });
+
+  useEffect(() => {
+    if (dataChannelOpen) {
+      sendCoopEvent({ kind: "peer_timezone", label: getLocalTimezoneLabel() });
+    }
+  }, [dataChannelOpen, sendCoopEvent]);
+
+  const handleCommitCoopStroke = useCallback(
+    (stroke: DoodleStroke) => {
+      const tagged: DoodleStroke = {
+        ...stroke,
+        author: session?.role,
+      };
+      setCoopStrokes((prev) => [...prev, tagged]);
+      sendCoopEvent({ kind: "coop_stroke", stroke: tagged });
+    },
+    [sendCoopEvent, session?.role]
+  );
+
+  const handleAddCoopStamp = useCallback(
+    (stamp: StripStamp) => {
+      const tagged: StripStamp = {
+        ...stamp,
+        author: session?.role,
+      };
+      setCoopStamps((prev) => [...prev, tagged]);
+      sendCoopEvent({ kind: "coop_stamp", stamp: tagged });
+    },
+    [sendCoopEvent, session?.role]
+  );
+
+  const handleUndoCoop = useCallback(() => {
+    setCoopStrokes((prev) => {
+      if (prev.length > 0) return prev.slice(0, -1);
+      setCoopStamps((st) => st.slice(0, -1));
+      return prev;
+    });
+    sendCoopEvent({ kind: "coop_undo", author: session?.role });
+  }, [sendCoopEvent, session?.role]);
+
+  const handleClearCoop = useCallback(() => {
+    setCoopStrokes([]);
+    setCoopStamps([]);
+    sendCoopEvent({ kind: "coop_clear" });
+  }, [sendCoopEvent]);
+
+  const handleFullRetake = useCallback(() => {
+    clearBtsSamples();
+    setCoopStrokes([]);
+    setCoopStamps([]);
+    if (soloTestMode) {
+      clearMemory();
+    } else {
+      requestRetake();
+    }
+  }, [clearBtsSamples, clearMemory, requestRetake, soloTestMode]);
+
+  const timezoneBadge = useMemo(() => {
+    const localLabel = getLocalTimezoneLabel();
+    if (peerTimezone) {
+      return session?.role === "guest"
+        ? `${peerTimezone} ↔ ${localLabel}`
+        : `${localLabel} ↔ ${peerTimezone}`;
+    }
+    return soloTestMode ? `${localLabel} · SOLO` : null;
+  }, [peerTimezone, session?.role, soloTestMode]);
+
   const handleLeave = useCallback(() => {
+    clearBtsSamples();
     clearMemory();
     closePeerConnection();
     stopCamera();
     sessionStorage.removeItem(`dualbooth_session_${roomId}`);
     router.push("/");
-  }, [clearMemory, closePeerConnection, roomId, router, stopCamera]);
+  }, [clearBtsSamples, clearMemory, closePeerConnection, roomId, router, stopCamera]);
 
   const effectivePeerConnected =
     peerConnected || connectionState === "connected" || Boolean(remoteStream);
@@ -317,10 +446,10 @@ function BoothRoomContent() {
   }
 
   return (
-    <main className={`min-h-screen ${CONSTANT_APP_SHELL.shellClass}`}>
-      <div className="mx-auto max-w-6xl space-y-3 px-4 py-3 sm:px-6">
+    <main className={`flex h-dvh flex-col overflow-hidden ${CONSTANT_APP_SHELL.shellClass}`}>
+      <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-2 overflow-hidden px-3 py-2 sm:px-5 sm:py-2.5">
         {/* Top Bar (Warm Darkroom studio chrome) */}
-        <header className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 ${CONSTANT_APP_SHELL.surfaceClass}`}>
+        <header className={`flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2 ${CONSTANT_APP_SHELL.surfaceClass}`}>
           <div className="flex items-center gap-3">
             <span
               className={`h-2 w-2 rounded-full ${
@@ -412,7 +541,7 @@ function BoothRoomContent() {
         </header>
 
         {(camError || wsError) && (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400">
+          <div className="shrink-0 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
             {camError || wsError}{" "}
             {wsError && (
               <Link href="/create" className="underline">
@@ -424,155 +553,183 @@ function BoothRoomContent() {
 
         {/* Live Camera Grid OR Side-by-Side Post-Shoot Studio */}
         {pairs.length < 3 ? (
-          <div className="space-y-3">
-            <div className="relative">
-              <DualCameraGrid
-                role={session.role}
-                localStream={localStream}
-                remoteStream={remoteStream}
-                localVideoRef={localVideoRef}
-                tokens={tokens}
-                flashActive={flashActive}
-                peerConnected={peerConnected}
-                soloTestMode={soloTestMode}
-                shotCount={pairs.length}
-                poseGuide={poseGuide}
-                boothEdition={boothEdition}
-                blindMode={blindMode}
-                darePrompt={
-                  dareEnabled
-                    ? getSecretDarePrompt(roomId, pairs.length + 1, session.role)
-                    : null
-                }
-                wavelengthWord={
-                  wavelengthEnabled
-                    ? getWavelengthWord(roomId, pairs.length + 1)
-                    : null
-                }
-              />
-              <Countdown
-                seconds={countdownSeconds}
-                shotNumber={activeShot || pairs.length + 1}
-                bounce={tokens.styling.bounceMotion}
-              />
-            </div>
-
-            {/* Tactile Shutter + Camera Dock */}
-            <div className="flex flex-col items-center gap-2">
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                <CaptureButton
+          <div
+            className={`relative grid min-h-0 flex-1 gap-3 overflow-hidden ${
+              showCustomizer ? "lg:grid-cols-[minmax(0,1.35fr)_340px]" : ""
+            }`}
+          >
+            <div className="flex h-full min-h-0 flex-col justify-between gap-2 overflow-hidden">
+              <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+                <DualCameraGrid
+                  role={session.role}
+                  localStream={localStream}
+                  remoteStream={remoteStream}
+                  localVideoRef={localVideoRef}
+                  remoteVideoRef={remoteVideoRef}
                   tokens={tokens}
-                  disabled={!canCapture}
-                  isCapturing={
-                    capturePhase === "countdown" || capturePhase === "transferring"
+                  flashActive={flashActive}
+                  peerConnected={peerConnected}
+                  soloTestMode={soloTestMode}
+                  shotCount={pairs.length}
+                  poseGuide={poseGuide}
+                  boothEdition={boothEdition}
+                  lensMode={lensMode}
+                  blindMode={blindMode}
+                  darePrompt={
+                    dareEnabled
+                      ? getSecretDarePrompt(roomId, pairs.length + 1, session.role)
+                      : null
                   }
-                  shotIndex={pairs.length}
-                  onClick={soloTestMode ? triggerSoloTestShot : triggerNextShot}
+                  wavelengthWord={
+                    wavelengthEnabled
+                      ? getWavelengthWord(roomId, pairs.length + 1)
+                      : null
+                  }
                 />
-
-                <p className={`text-xs ${CONSTANT_APP_SHELL.mutedTextClass}`}>
-                  {pairs.length === 0
-                    ? soloTestMode
-                      ? "Solo test active · Tap shutter to shoot 3 frames"
-                      : !peerConnected
-                        ? "Waiting for guest · Or tap Test without guest"
-                        : "Ready for 3 synchronized shots"
-                    : `${pairs.length} of 3 shots captured`}
-                </p>
+                <Countdown
+                  seconds={countdownSeconds}
+                  shotNumber={activeShot || pairs.length + 1}
+                  bounce={tokens.styling.bounceMotion}
+                />
               </div>
 
-              {/* Camera Dock */}
-              <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-[#efe9de]/[0.08] bg-[#1c1a18] p-1.5">
-                <button
-                  type="button"
-                  onClick={() => setBlindMode((v) => !v)}
-                  className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
-                    blindMode
-                      ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
-                      : "text-[#aaa398] hover:text-[#efe9de]"
-                  }`}
-                >
-                  Blind mirror {blindMode ? "on" : "off"}
-                </button>
+              {/* Tactile Shutter + Camera Dock */}
+              <div className="flex shrink-0 flex-col items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <CaptureButton
+                    tokens={tokens}
+                    disabled={!canCapture}
+                    isCapturing={
+                      capturePhase === "countdown" || capturePhase === "transferring"
+                    }
+                    shotIndex={pairs.length}
+                    onClick={soloTestMode ? triggerSoloTestShot : triggerNextShot}
+                  />
 
-                <button
-                  type="button"
-                  onClick={() => setWavelengthEnabled((v) => !v)}
-                  className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
-                    wavelengthEnabled
-                      ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
-                      : "text-[#aaa398] hover:text-[#efe9de]"
-                  }`}
-                >
-                  Wavelength {wavelengthEnabled ? "on" : "off"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setDareEnabled((v) => !v)}
-                  className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
-                    dareEnabled
-                      ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
-                      : "text-[#aaa398] hover:text-[#efe9de]"
-                  }`}
-                >
-                  Dare {dareEnabled ? "on" : "off"}
-                </button>
-
-                <div className="h-4 w-px bg-[#efe9de]/10" />
-
-                <div className="flex flex-wrap items-center gap-1">
-                  {POSE_GUIDES.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setPoseGuide(g.id)}
-                      className={`h-8 rounded-lg px-2.5 text-xs font-medium transition-colors ${
-                        poseGuide === g.id
-                          ? "bg-[#262421] text-[#efe9de] border border-[#efe9de]/[0.14]"
-                          : "text-[#aaa398] hover:text-[#efe9de]"
-                      }`}
-                    >
-                      {g.label}
-                    </button>
-                  ))}
+                  <p className={`text-xs ${CONSTANT_APP_SHELL.mutedTextClass}`}>
+                    {pairs.length === 0
+                      ? soloTestMode
+                        ? "Solo test active · Tap shutter to shoot 3 frames"
+                        : !peerConnected
+                          ? "Waiting for guest · Or tap Test without guest"
+                          : "Ready for 3 synchronized shots"
+                      : `${pairs.length} of 3 shots captured`}
+                  </p>
                 </div>
 
-                <div className="h-4 w-px bg-[#efe9de]/10" />
+                {/* Camera Dock */}
+                <div className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-[#efe9de]/[0.08] bg-[#1c1a18] p-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLensMode((m) =>
+                        m === "fisheye_flash" ? "standard" : "fisheye_flash"
+                      )
+                    }
+                    className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                      lensMode === "fisheye_flash"
+                        ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
+                        : "text-[#aaa398] hover:text-[#efe9de]"
+                    }`}
+                  >
+                    0.5x Fisheye {lensMode === "fisheye_flash" ? "on" : "off"}
+                  </button>
 
-                <div className="flex flex-wrap items-center gap-1">
-                  {BOOTH_EDITIONS.map((ed) => (
-                    <button
-                      key={ed.id}
-                      type="button"
-                      onClick={() => setBoothEdition(ed.id)}
-                      className={`h-8 rounded-lg px-2.5 text-xs font-medium transition-colors ${
-                        boothEdition === ed.id
-                          ? "bg-[#262421] text-[#efe9de] border border-[#efe9de]/[0.14]"
-                          : "text-[#aaa398] hover:text-[#efe9de]"
-                      }`}
-                    >
-                      {ed.label}
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setBlindMode((v) => !v)}
+                    className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                      blindMode
+                        ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
+                        : "text-[#aaa398] hover:text-[#efe9de]"
+                    }`}
+                  >
+                    Blind mirror {blindMode ? "on" : "off"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setWavelengthEnabled((v) => !v)}
+                    className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                      wavelengthEnabled
+                        ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
+                        : "text-[#aaa398] hover:text-[#efe9de]"
+                    }`}
+                  >
+                    Wavelength {wavelengthEnabled ? "on" : "off"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDareEnabled((v) => !v)}
+                    className={`h-7 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                      dareEnabled
+                        ? "bg-[#262421] text-[#e5853b] border border-[#e5853b]/70"
+                        : "text-[#aaa398] hover:text-[#efe9de]"
+                    }`}
+                  >
+                    Dare {dareEnabled ? "on" : "off"}
+                  </button>
+
+                  <div className="h-4 w-px bg-[#efe9de]/10" />
+
+                  <div className="flex flex-wrap items-center gap-0.5">
+                    {POSE_GUIDES.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setPoseGuide(g.id)}
+                        className={`h-7 rounded-lg px-2 text-xs font-medium transition-colors ${
+                          poseGuide === g.id
+                            ? "bg-[#262421] text-[#efe9de] border border-[#efe9de]/[0.14]"
+                            : "text-[#aaa398] hover:text-[#efe9de]"
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="h-4 w-px bg-[#efe9de]/10" />
+
+                  <div className="flex flex-wrap items-center gap-0.5">
+                    {BOOTH_EDITIONS.map((ed) => (
+                      <button
+                        key={ed.id}
+                        type="button"
+                        onClick={() => setBoothEdition(ed.id)}
+                        className={`h-7 rounded-lg px-2 text-xs font-medium transition-colors ${
+                          boothEdition === ed.id
+                            ? "bg-[#262421] text-[#efe9de] border border-[#efe9de]/[0.14]"
+                            : "text-[#aaa398] hover:text-[#efe9de]"
+                        }`}
+                      >
+                        {ed.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
 
             {showCustomizer && (
-              <ThemeSelector design={design} onChange={updateDesign} />
+              <div className="absolute inset-0 z-30 overflow-y-auto bg-[#161513]/95 p-2 backdrop-blur-sm lg:static lg:z-auto lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+                <ThemeSelector design={design} onChange={updateDesign} />
+              </div>
             )}
           </div>
         ) : (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+          <div className="grid min-h-0 flex-1 gap-3 overflow-hidden lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
             <PhotoStrip
               pairs={pairs}
               hostBursts={hostBursts}
               guestBursts={guestBursts}
+              btsSamples={getBtsSamples()}
               design={design}
               tokens={tokens}
               edition={boothEdition}
               onEditionChange={setBoothEdition}
+              lensMode={lensMode}
               storyTag={
                 blindMode
                   ? "Blind reveal"
@@ -581,16 +738,28 @@ function BoothRoomContent() {
                     : null
               }
               muted={muted}
-              onRetake={soloTestMode ? clearMemory : requestRetake}
+              strokes={coopStrokes}
+              stamps={coopStamps}
+              onCommitStroke={handleCommitCoopStroke}
+              onAddStamp={handleAddCoopStamp}
+              onUndoCoop={handleUndoCoop}
+              onClearCoop={handleClearCoop}
+              timezoneBadge={timezoneBadge}
+              showTimezoneBadge={showTimezoneBadge}
+              onToggleTimezoneBadge={() => setShowTimezoneBadge((v) => !v)}
+              coopConnected={dataChannelOpen}
+              onRetake={handleFullRetake}
             />
-            <ThemeSelector design={design} onChange={updateDesign} />
+            <div className="min-h-0 overflow-y-auto lg:overflow-hidden">
+              <ThemeSelector design={design} onChange={updateDesign} />
+            </div>
           </div>
         )}
 
         {/* iOS FaceTime Contention Tip */}
-        <footer className={`flex items-center gap-2 px-4 py-2.5 text-[11px] ${CONSTANT_APP_SHELL.mutedTextClass}`}>
+        <footer className={`flex shrink-0 items-center gap-2 px-2 py-0.5 text-[11px] ${CONSTANT_APP_SHELL.mutedTextClass}`}>
           <Info className="h-3.5 w-3.5 shrink-0" />
-          <span>
+          <span className="truncate">
             Tip: On iPhone, active FaceTime video calls lock the camera from
             Safari. Use Discord, phone/WhatsApp audio, or a laptop + phone setup
             for live calls.

@@ -7,7 +7,15 @@ import {
   encodeFrameChunks,
   type ChunkAck,
 } from "@/lib/chunkTransfer";
+import type { DoodleStroke, StripStamp } from "@/lib/imageComposer";
 import type { DualBoothSocket } from "@/lib/websocket";
+
+export type CoopDataEvent =
+  | { kind: "coop_stroke"; stroke: DoodleStroke }
+  | { kind: "coop_stamp"; stamp: StripStamp }
+  | { kind: "coop_undo"; author?: ParticipantRole }
+  | { kind: "coop_clear" }
+  | { kind: "peer_timezone"; label: string };
 
 export type WebRTCConnectionState =
   | "idle"
@@ -22,8 +30,16 @@ export function useWebRTC(params: {
   socketRef: React.MutableRefObject<DualBoothSocket | null>;
   onRemoteFrame: (captureNumber: number, blob: Blob) => void;
   onPeerAck?: (captureNumber: number) => void;
+  onCoopEvent?: (event: CoopDataEvent) => void;
 }) {
-  const { role, localStream, socketRef, onRemoteFrame, onPeerAck } = params;
+  const {
+    role,
+    localStream,
+    socketRef,
+    onRemoteFrame,
+    onPeerAck,
+    onCoopEvent,
+  } = params;
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [connectionState, setConnectionState] =
     useState<WebRTCConnectionState>("idle");
@@ -35,9 +51,11 @@ export function useWebRTC(params: {
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const onRemoteFrameRef = useRef(onRemoteFrame);
   const onPeerAckRef = useRef(onPeerAck);
+  const onCoopEventRef = useRef(onCoopEvent);
 
   onRemoteFrameRef.current = onRemoteFrame;
   onPeerAckRef.current = onPeerAck;
+  onCoopEventRef.current = onCoopEvent;
 
   const setupDataChannel = useCallback((dc: RTCDataChannel) => {
     dc.binaryType = "arraybuffer";
@@ -54,9 +72,17 @@ export function useWebRTC(params: {
     dc.onmessage = (event) => {
       if (typeof event.data === "string") {
         try {
-          const msg = JSON.parse(event.data) as ChunkAck;
+          const msg = JSON.parse(event.data) as ChunkAck | CoopDataEvent;
           if (msg.kind === "image_received") {
             onPeerAckRef.current?.(msg.captureNumber);
+          } else if (
+            msg.kind === "coop_stroke" ||
+            msg.kind === "coop_stamp" ||
+            msg.kind === "coop_undo" ||
+            msg.kind === "coop_clear" ||
+            msg.kind === "peer_timezone"
+          ) {
+            onCoopEventRef.current?.(msg);
           }
         } catch {
           // ignore
@@ -224,6 +250,17 @@ export function useWebRTC(params: {
     []
   );
 
+  const sendCoopEvent = useCallback((event: CoopDataEvent): boolean => {
+    const dc = dcRef.current;
+    if (!dc || dc.readyState !== "open") return false;
+    try {
+      dc.send(JSON.stringify(event));
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const closePeerConnection = useCallback(() => {
     reassemblerRef.current.clear();
     pendingIceRef.current = [];
@@ -255,6 +292,7 @@ export function useWebRTC(params: {
     handleAnswer,
     handleIceCandidate,
     sendFrame,
+    sendCoopEvent,
     closePeerConnection,
   };
 }

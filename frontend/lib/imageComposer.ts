@@ -9,6 +9,7 @@ import {
   type VisualStylingMeta,
   type WebsiteTheme,
 } from "./designConfig";
+import { renderFisheyeFlash, type LensMode } from "./fisheyeLens";
 
 export interface CapturedPair {
   captureNumber: 1 | 2 | 3;
@@ -17,9 +18,39 @@ export interface CapturedPair {
 }
 
 export interface DoodleStroke {
+  id?: string;
   color: string;
   width: number;
+  glow?: boolean;
+  author?: "host" | "guest";
   points: Array<{ nx: number; ny: number }>;
+}
+
+export interface StripStamp {
+  id: string;
+  text: string;
+  nx: number;
+  ny: number;
+  rotation: number;
+  style: "bubble" | "y2k" | "pill";
+  author?: "host" | "guest";
+}
+
+function applyLensToSource(
+  img: HTMLImageElement | HTMLCanvasElement,
+  lensMode: LensMode
+): HTMLImageElement | HTMLCanvasElement {
+  if (lensMode !== "fisheye_flash") return img;
+  const w =
+    img instanceof HTMLImageElement ? img.naturalWidth || img.width : img.width;
+  const h =
+    img instanceof HTMLImageElement ? img.naturalHeight || img.height : img.height;
+  if (!w || !h) return img;
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const ok = renderFisheyeFlash(img, out, { mirror: false });
+  return ok ? out : img;
 }
 
 export interface CropRect {
@@ -494,6 +525,12 @@ function drawDoodleStrokes(
     if (stroke.points.length < 2) continue;
     ctx.strokeStyle = stroke.color;
     ctx.lineWidth = stroke.width * (width / 400);
+    if (stroke.glow) {
+      ctx.shadowColor = stroke.color;
+      ctx.shadowBlur = 10 * (width / 400);
+    } else {
+      ctx.shadowBlur = 0;
+    }
     ctx.beginPath();
     ctx.moveTo(stroke.points[0].nx * width, stroke.points[0].ny * height);
     for (let i = 1; i < stroke.points.length; i++) {
@@ -504,13 +541,99 @@ function drawDoodleStrokes(
   ctx.restore();
 }
 
+function drawStripStamps(
+  ctx: CanvasRenderingContext2D,
+  stamps: StripStamp[],
+  width: number,
+  height: number
+): void {
+  if (!stamps || stamps.length === 0) return;
+  const scale = width / 400;
+  for (const stamp of stamps) {
+    ctx.save();
+    ctx.translate(stamp.nx * width, stamp.ny * height);
+    ctx.rotate(stamp.rotation);
+    ctx.font = `700 ${Math.round(13 * scale)}px sans-serif`;
+    const metrics = ctx.measureText(stamp.text);
+    const padX = 11 * scale;
+    const boxW = metrics.width + padX * 2;
+    const boxH = 26 * scale;
+
+    if (stamp.style === "bubble") {
+      ctx.fillStyle = "#efe9de";
+      ctx.strokeStyle = "#161513";
+      ctx.lineWidth = 2 * scale;
+      drawRoundedRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 12 * scale);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#161513";
+    } else if (stamp.style === "y2k") {
+      ctx.fillStyle = "#ff4db8";
+      ctx.shadowColor = "rgba(255, 77, 184, 0.7)";
+      ctx.shadowBlur = 8 * scale;
+      drawRoundedRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 6 * scale);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5 * scale;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+    } else {
+      ctx.fillStyle = "rgba(22, 21, 19, 0.88)";
+      ctx.strokeStyle = "#e5853b";
+      ctx.lineWidth = 1.5 * scale;
+      drawRoundedRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, boxH / 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#efe9de";
+    }
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(stamp.text, 0, 1 * scale);
+    ctx.restore();
+  }
+}
+
+function drawTimezoneSeamBadge(
+  ctx: CanvasRenderingContext2D,
+  timezoneBadge: string | null | undefined,
+  width: number,
+  height: number
+): void {
+  if (!timezoneBadge) return;
+  ctx.save();
+  ctx.font = "600 18px monospace";
+  const textW = ctx.measureText(timezoneBadge).width;
+  const pillW = textW + 28;
+  const pillH = 30;
+  const x = (width - pillW) / 2;
+  const y = height - 92;
+
+  ctx.fillStyle = "rgba(18, 17, 15, 0.86)";
+  ctx.strokeStyle = "rgba(229, 133, 59, 0.75)";
+  ctx.lineWidth = 1.5;
+  drawRoundedRectPath(ctx, x, y, pillW, pillH, pillH / 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#efe9de";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(timezoneBadge, width / 2, y + pillH / 2 + 1);
+  ctx.restore();
+}
+
 export async function composePhotostrip(params: {
   pairs: CapturedPair[];
   design: DesignConfig;
   exportType?: "image/png" | "image/jpeg";
   edition?: BoothEditionId;
   backdrop?: StudioBackdropId;
+  lensMode?: LensMode;
   strokes?: DoodleStroke[];
+  stamps?: StripStamp[];
+  timezoneBadge?: string | null;
 }): Promise<Blob> {
   const {
     pairs,
@@ -518,7 +641,10 @@ export async function composePhotostrip(params: {
     exportType = "image/png",
     edition = "standard",
     backdrop = "none",
+    lensMode = "standard",
     strokes = [],
+    stamps = [],
+    timezoneBadge = null,
   } = params;
   if (pairs.length !== 3) {
     throw new Error("Exactly 3 captured pairs are required to compose a strip");
@@ -532,14 +658,18 @@ export async function composePhotostrip(params: {
     ordered.map(async (pair) => {
       const rawHost = await blobToImageBitmap(pair.hostBlob);
       const rawGuest = await blobToImageBitmap(pair.guestBlob);
-      const hostImg =
+      const hostImg = applyLensToSource(
         backdrop !== "none"
           ? (await compositeWithBackdrop(rawHost, backdrop)) ?? rawHost
-          : rawHost;
-      const guestImg =
+          : rawHost,
+        lensMode
+      );
+      const guestImg = applyLensToSource(
         backdrop !== "none"
           ? (await compositeWithBackdrop(rawGuest, backdrop)) ?? rawGuest
-          : rawGuest;
+          : rawGuest,
+        lensMode
+      );
       return {
         captureNumber: pair.captureNumber,
         hostImg,
@@ -873,7 +1003,9 @@ export async function composePhotostrip(params: {
         palette.text,
         palette.muted
       );
+      drawTimezoneSeamBadge(ctx, timezoneBadge, canvas.width, canvas.height);
       drawDoodleStrokes(ctx, strokes, canvas.width, canvas.height);
+      drawStripStamps(ctx, stamps, canvas.width, canvas.height);
     }
     const quality = exportType === "image/jpeg" ? 0.92 : undefined;
     canvas.toBlob(
@@ -894,22 +1026,33 @@ export async function composeSingleFrame(params: {
   pair: CapturedPair;
   design: DesignConfig;
   backdrop?: StudioBackdropId;
+  lensMode?: LensMode;
   exportType?: "image/png" | "image/jpeg";
 }): Promise<Blob> {
-  const { pair, design, backdrop = "none", exportType = "image/png" } = params;
+  const {
+    pair,
+    design,
+    backdrop = "none",
+    lensMode = "standard",
+    exportType = "image/png",
+  } = params;
   const { config, styling } = resolveDesignTokens(design);
   const palette = getPaperPalette(config.website_theme);
 
   const rawHost = await blobToImageBitmap(pair.hostBlob);
   const rawGuest = await blobToImageBitmap(pair.guestBlob);
-  const hostImg =
+  const hostImg = applyLensToSource(
     backdrop !== "none"
       ? (await compositeWithBackdrop(rawHost, backdrop)) ?? rawHost
-      : rawHost;
-  const guestImg =
+      : rawHost,
+    lensMode
+  );
+  const guestImg = applyLensToSource(
     backdrop !== "none"
       ? (await compositeWithBackdrop(rawGuest, backdrop)) ?? rawGuest
-      : rawGuest;
+      : rawGuest,
+    lensMode
+  );
 
   const canvas = document.createElement("canvas");
   canvas.width = 1280;
@@ -970,7 +1113,10 @@ export async function composeStoryCard(params: {
   design: DesignConfig;
   edition?: BoothEditionId;
   backdrop?: StudioBackdropId;
+  lensMode?: LensMode;
   strokes?: DoodleStroke[];
+  stamps?: StripStamp[];
+  timezoneBadge?: string | null;
   tag?: string | null;
 }): Promise<Blob> {
   const {
@@ -978,7 +1124,10 @@ export async function composeStoryCard(params: {
     design,
     edition = "standard",
     backdrop = "none",
+    lensMode = "standard",
     strokes = [],
+    stamps = [],
+    timezoneBadge = null,
     tag,
   } = params;
   const stripBlob = await composePhotostrip({
@@ -987,7 +1136,10 @@ export async function composeStoryCard(params: {
     exportType: "image/png",
     edition,
     backdrop,
+    lensMode,
     strokes,
+    stamps,
+    timezoneBadge,
   });
   const stripImg = await blobToImageBitmap(stripBlob);
 

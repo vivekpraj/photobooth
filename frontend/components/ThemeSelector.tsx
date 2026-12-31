@@ -36,8 +36,8 @@ export function ThemeSelector({
   ];
 
   return (
-    <div className={`space-y-4 rounded-2xl p-5 ${CONSTANT_APP_SHELL.surfaceClass}`}>
-      <div className="flex flex-wrap gap-1.5 border-b border-[#efe9de]/[0.08] pb-3">
+    <div className={`space-y-3 rounded-2xl p-3.5 ${CONSTANT_APP_SHELL.surfaceClass}`}>
+      <div className="flex flex-wrap gap-1.5 border-b border-[#efe9de]/[0.08] pb-2.5">
         {tabs
           .filter((t) => t.show)
           .map((t) => {
